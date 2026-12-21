@@ -5,3 +5,4 @@
 - Issue: slow internet (manual RPM install)
 - Learned: branch → PR → merge
 - Built: .cs file scanner
+- Built: Roslyn chunking
