@@ -8,3 +8,4 @@
 - Built: Roslyn chunking
 - Built: Docker pgvector + Npgsql storage
 - Built: Ollama nomic-embed-text embeddings
+- Built: Ollama embeddings and hybrid pgvector + full-text search
