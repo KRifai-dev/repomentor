@@ -6,3 +6,4 @@
 - Learned: branch → PR → merge
 - Built: .cs file scanner
 - Built: Roslyn chunking
+- Built: Docker pgvector + Npgsql storage
