@@ -4,3 +4,4 @@
 - Setup: Git, gh, repo
 - Issue: slow internet (manual RPM install)
 - Learned: branch → PR → merge
+- Built: .cs file scanner
