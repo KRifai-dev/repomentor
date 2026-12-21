@@ -1,8 +1,11 @@
 ﻿using System.Net.Http.Json;
+using System.Text;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Npgsql;
 using Pgvector;
+
+
 
 var root = args.Length > 0 ? args[0] : ".";
 string[] skip = ["bin", "obj", ".git"];
@@ -71,11 +74,13 @@ Console.WriteLine($"Stored chunks: {total}");
 var queryText = args.Length > 1 ? string.Join(' ', args.Skip(1)) : "Where is Add defined?";
 var queryVec = await GetEmbeddingAsync(queryText);
 
+var matches = new List<RetrievedChunk>();
+
 await using var cmd = new NpgsqlCommand(
     """
-    SELECT id, file_path, symbol_name, start_line, end_line, content,
-           (embedding <=> @queryVec) AS vec_dist,
-           ts_rank_cd(search_tsv, plainto_tsquery('english', @queryText)) AS kw_rank
+    SELECT file_path, symbol_name, start_line, end_line, content,
+           (embedding <=> @queryVec)::double precision AS vec_dist,
+           ts_rank_cd(search_tsv, plainto_tsquery('english', @queryText))::double precision AS kw_rank
     FROM chunks
     WHERE embedding IS NOT NULL
     ORDER BY (embedding <=> @queryVec) ASC, kw_rank DESC
@@ -89,8 +94,32 @@ cmd.Parameters.AddWithValue("queryText", queryText);
 await using var reader = await cmd.ExecuteReaderAsync();
 while (await reader.ReadAsync())
 {
-    Console.WriteLine($"{reader.GetString(1)}:{reader.GetInt32(3)}-{reader.GetInt32(4)} {reader.GetString(2)}");
+    matches.Add(new RetrievedChunk(
+        reader.GetString(0),
+        reader.GetString(1),
+        reader.GetInt32(2),
+        reader.GetInt32(3),
+        reader.GetString(4),
+        reader.GetDouble(5),
+        reader.GetDouble(6)));
 }
+
+if (matches.Count == 0 || matches[0].VecDist > 0.75)
+{
+    Console.WriteLine("I don't know.");
+    return;
+}
+
+var context = new StringBuilder();
+foreach (var m in matches)
+{
+    context.AppendLine($"[{m.FilePath}:{m.StartLine}-{m.EndLine} | {m.SymbolName} | dist={m.VecDist:F3}]");
+    context.AppendLine(m.Content);
+    context.AppendLine();
+}
+
+var answer = await AskOllamaAsync(queryText, context.ToString());
+Console.WriteLine(answer);
 
 async Task<Vector> GetEmbeddingAsync(string text)
 {
@@ -102,4 +131,47 @@ async Task<Vector> GetEmbeddingAsync(string text)
     return new Vector(values);
 }
 
+async Task<string> AskOllamaAsync(string question, string retrievedContext)
+{
+    try
+    {
+        using var http = new HttpClient { BaseAddress = new Uri("http://localhost:11434") };
+        var request = new OllamaChatRequest(
+            "qwen2.5-coder:3b",
+            [
+                new("system", "Answer strictly using the provided code chunks. Cite every claim as file:start-end. If the answer is not in the chunks, reply exactly: I don't know."),
+                new("user", $"Question: {question}\n\nChunks:\n{retrievedContext}")
+            ],
+            false);
+
+        var response = await http.PostAsJsonAsync("/api/chat", request);
+        response.EnsureSuccessStatusCode();
+        var payload = await response.Content.ReadFromJsonAsync<OllamaChatResponse>();
+        return payload?.Message?.Content?.Trim() ?? "I don't know.";
+    }
+    catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+    {
+        return $"[No chat model installed; retrieved context]\n{retrievedContext.Trim()}";
+    }
+}
+
+
+
+
 record OllamaEmbedResponse(float[][]? Embeddings);
+
+record RetrievedChunk(
+    string FilePath,
+    string SymbolName,
+    int StartLine,
+    int EndLine,
+    string Content,
+    double VecDist,
+    double KwRank);
+
+record OllamaChatMessage(string Role, string Content);
+record OllamaChatRequest(string Model, List<OllamaChatMessage> Messages, bool Stream);
+record OllamaChatResponse(OllamaChatMessage? Message);
+
+
+

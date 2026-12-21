@@ -9,3 +9,4 @@
 - Built: Docker pgvector + Npgsql storage
 - Built: Ollama nomic-embed-text embeddings
 - Built: Ollama embeddings and hybrid pgvector + full-text search
+- Built: Cited answers, refusal guard, and 404 Ollama fallback
