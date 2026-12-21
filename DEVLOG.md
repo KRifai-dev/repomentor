@@ -7,3 +7,4 @@
 - Built: .cs file scanner
 - Built: Roslyn chunking
 - Built: Docker pgvector + Npgsql storage
+- Built: Ollama nomic-embed-text embeddings
